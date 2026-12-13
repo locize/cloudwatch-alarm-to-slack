@@ -8,7 +8,7 @@
     "lint": "eslint .",
     "updateAlarms": "node updateAlarms.js",
     "build": "npm run lint && rm -rf build && packageName=$(npm pack) && tar -xvzf $packageName && mv package build && rm $packageName && cd build && npm i --production && rm -f package-lock.json && cd ..",
-    "cf_package": "npm run updateAlarms && npm run build && aws cloudformation package --template-file app-sam.json --s3-bucket $S3_BUCKET --output-template-file app-output_sam.yaml",
+    "cf_package": "npm run updateAlarms && npm run build && aws cloudformation package --template-file app-sam-with-alarms.json --s3-bucket $S3_BUCKET --output-template-file app-output_sam.yaml",
     "cf_tags": "echo GitCommit=$(git rev-parse HEAD) GitBranch=$(git rev-parse --abbrev-ref HEAD | sed 's|[^A-Za-z0-9_.:/=+@-]|_|g') GitDirty=$(git status --porcelain | grep -q . && echo true || echo false)",
     "cf_deploy": "aws cloudformation deploy --template-file app-output_sam.yaml --stack-name $npm_package_name --region eu-west-1 --capabilities CAPABILITY_IAM --tags $(npm run -s cf_tags) --parameter-override UnencryptedHookUrl=\"https://hooks.slack.com/services/whatever/whatever\" SlackChannel=\"#my-channel\" OrgName=\"localistars - inweso GmbH\"",
     "deploy": "npm run cf_package && npm run cf_deploy",
