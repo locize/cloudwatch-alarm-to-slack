@@ -53,18 +53,18 @@ async function postMessage (message) {
     body: JSON.stringify(message)
   })
 
-  if (!response.ok && response.status >= 500) {
-    throw new Error(`Slack server error: ${response.status} ${response.statusText}`)
-  }
+  // a 4xx throws as well: with a revoked webhook every alarm is lost, and only an event that failed
+  // every try reaches the alarm on this function (LostAlarmsAlarm in app-sam.json, by mail).
+  // Slack's body is a short code that says why, such as channel_is_archived
+  if (!response.ok) throw new Error(`Slack answered ${response.status}: ${(await response.text()).slice(0, 100)}`)
 
-  if (!response.ok) {
-    // 4xx — bad request, log and move on (don't retry)
-    console.error(`Slack API error: ${response.status} ${response.statusText}`)
-  } else {
-    console.info('Message posted successfully')
-  }
-
+  console.info('Message posted successfully')
   return response
+}
+
+/** Slack reads &, < and > as markup: a value that comes from a log line must not become a mention or a disguised link. */
+function escapeText (value) {
+  return String(value).slice(0, 1000).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
 // ---------------------------------------------------------------------------
@@ -231,39 +231,50 @@ function handleElasticache (event) {
   })
 }
 
-function handleCloudWatch (event) {
-  const sns = getSnsRecord(event)
-  const timestamp = getTimestamp(event)
-  const region = getRegion(event)
-  const message = JSON.parse(sns.Message)
-  const { AlarmName, Trigger, OldStateValue, NewStateValue, NewStateReason } = message
+function getStateColor (state) {
+  if (state === 'ALARM') return 'danger'
+  if (state === 'OK') return 'good'
+  return 'warning'
+}
 
-  let color = 'warning'
-  if (NewStateValue === 'ALARM') color = 'danger'
-  else if (NewStateValue === 'OK') color = 'good'
+/**
+ * Metric alarms have a Trigger with one metric. Log alarms (a query on log groups), composite alarms and metric math
+ * have none. A log alarm with a `by` clause sends one notification per group and names the group in
+ * AlarmContributorAttributes. Only the fields named here go to Slack, never the rest of the payload.
+ */
+function handleCloudWatch (event) {
+  const {
+    AlarmName, AlarmDescription, AlarmContributorAttributes, Trigger, OldStateValue, NewStateValue, NewStateReason
+  } = JSON.parse(getSnsRecord(event).Message)
+
+  const fields = [{ title: 'Alarm Name', value: escapeText(AlarmName), short: true }]
+  for (const [name, value] of Object.entries(AlarmContributorAttributes ?? {})) {
+    fields.push({ title: escapeText(name), value: escapeText(value), short: true })
+  }
+  if (AlarmDescription) fields.push({ title: 'Alarm Description', value: escapeText(AlarmDescription), short: false })
+  fields.push({ title: 'Reason', value: escapeText(NewStateReason ?? ''), short: false })
+  if (Trigger?.MetricName) {
+    const { Statistic, MetricName, ComparisonOperator, Threshold, DatapointsToAlarm, EvaluationPeriods, Period } = Trigger
+    const periods = DatapointsToAlarm ? `${DatapointsToAlarm} of ${EvaluationPeriods}` : EvaluationPeriods
+    fields.push({
+      title: 'Trigger',
+      value: `${Statistic} ${MetricName} ${ComparisonOperator} ${Threshold} for ${periods} period(s) of ${Period} seconds.`,
+      short: false
+    })
+  }
+  fields.push(
+    { title: 'Old State', value: OldStateValue, short: true },
+    { title: 'Current State', value: NewStateValue, short: true },
+    {
+      title: 'Link to Alarm',
+      value: `https://console.aws.amazon.com/cloudwatch/home?region=${getRegion(event)}#alarmsV2:alarm/${encodeURIComponent(AlarmName)}`,
+      short: false
+    }
+  )
 
   return buildMessage({
     text: '*AWS CloudWatch Notification*',
-    attachments: [{
-      color,
-      ts: timestamp,
-      fields: [
-        { title: 'Alarm Name', value: AlarmName, short: true },
-        { title: 'Alarm Description', value: NewStateReason, short: false },
-        {
-          title: 'Trigger',
-          value: `${Trigger.Statistic} ${Trigger.MetricName} ${Trigger.ComparisonOperator} ${Trigger.Threshold} for ${Trigger.EvaluationPeriods} period(s) of ${Trigger.Period} seconds.`,
-          short: false
-        },
-        { title: 'Old State', value: OldStateValue, short: true },
-        { title: 'Current State', value: NewStateValue, short: true },
-        {
-          title: 'Link to Alarm',
-          value: `https://console.aws.amazon.com/cloudwatch/home?region=${region}#alarm:alarmFilter=ANY;name=${encodeURIComponent(AlarmName)}`,
-          short: false
-        }
-      ]
-    }]
+    attachments: [{ color: getStateColor(NewStateValue), ts: getTimestamp(event), fields }]
   })
 }
 
@@ -350,7 +361,7 @@ function routeEvent (event) {
     return handleElasticBeanstalk(event)
   }
 
-  if (parsedMessage?.AlarmName !== undefined && parsedMessage?.AlarmDescription !== undefined) {
+  if (parsedMessage?.AlarmName !== undefined && parsedMessage?.NewStateValue !== undefined) {
     console.log('processing cloudwatch notification')
     return handleCloudWatch(event)
   }

@@ -33,6 +33,25 @@
     "OrgName": {
       "Type": "String",
       "Default": ""
+    },
+    "AlertEmail": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Gets a mail when an alarm did not reach Slack. SNS asks this address to confirm first."
+    }
+  },
+  "Conditions": {
+    "HasAlertEmail": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "AlertEmail"
+            },
+            ""
+          ]
+        }
+      ]
     }
   },
   "Resources": {
@@ -55,7 +74,8 @@
         "Statistic": "Sum",
         "Threshold": 1,
         "Period": 60,
-        "EvaluationPeriods": 1,
+        "EvaluationPeriods": 20,
+        "DatapointsToAlarm": 1,
         "ComparisonOperator": "GreaterThanOrEqualToThreshold",
         "TreatMissingData": "notBreaching",
         "AlarmActions": [
@@ -112,6 +132,55 @@
           }
         }
       }
+    },
+    "LostAlarmsTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Condition": "HasAlertEmail",
+      "Properties": {
+        "DisplayName": {
+          "Fn::Sub": "${AWS::StackName}-lost-alarms"
+        },
+        "Subscription": [
+          {
+            "Protocol": "email",
+            "Endpoint": {
+              "Ref": "AlertEmail"
+            }
+          }
+        ]
+      }
+    },
+    "LostAlarmsAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Condition": "HasAlertEmail",
+      "Properties": {
+        "AlarmName": {
+          "Fn::Sub": "${AWS::StackName}-lost-alarms"
+        },
+        "AlarmDescription": "An alarm did not reach Slack, after every retry. The log of the function says why, with the answer of Slack.",
+        "MetricName": "AsyncEventsDropped",
+        "Namespace": "AWS/Lambda",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "CloudWatchFunction"
+            }
+          }
+        ],
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "Period": 60,
+        "EvaluationPeriods": 5,
+        "DatapointsToAlarm": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [
+          {
+            "Ref": "LostAlarmsTopic"
+          }
+        ]
+      }
     }
   },
   "Outputs": {
@@ -125,6 +194,16 @@
       "Export": {
         "Name": {
           "Fn::Sub": "${ExportName}"
+        }
+      }
+    },
+    "TopicArn": {
+      "Value": {
+        "Ref": "Topic"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${AWS::StackName}-TopicArn"
         }
       }
     }
