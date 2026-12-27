@@ -8,7 +8,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url)))
 
 exec('aws logs describe-log-groups --region eu-west-1', { env: process.env }, (err, stdout, stderr) => {
-  if (err) return console.error(err)
+  if (err) {
+    // an expired login, say: else the deploy would go on with the template of the last run
+    process.exitCode = 1
+    return console.error(err)
+  }
 
   const resultJSON = JSON.parse(stdout)
   const desiredLogGroupNames = resultJSON.logGroups.filter((lg) => {
@@ -40,6 +44,8 @@ exec('aws logs describe-log-groups --region eu-west-1', { env: process.env }, (e
   }
 
   writeFile(join(__dirname, 'app-sam-with-alarms.json'), JSON.stringify(appSam, null, 2), (err) => {
-    if (err) console.error(err)
+    if (!err) return
+    process.exitCode = 1
+    console.error(err)
   })
 })

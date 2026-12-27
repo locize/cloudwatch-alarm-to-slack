@@ -18,4 +18,6 @@ buildspec.yml
 deploy.sh
 .eslint.config.js
 updateAlarms.js
+updateRetention.js
+retentionDays.js
 .claude

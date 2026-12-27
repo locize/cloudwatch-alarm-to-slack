@@ -7,6 +7,7 @@
   "scripts": {
     "lint": "eslint .",
     "updateAlarms": "node updateAlarms.js",
+    "updateRetention": "node updateRetention.js",
     "build": "npm run lint && rm -rf build && packageName=$(npm pack) && tar -xvzf $packageName && mv package build && rm $packageName && cd build && npm i --production && rm -f package-lock.json && cd ..",
     "cf_package": "npm run updateAlarms && npm run build && aws cloudformation package --template-file app-sam-with-alarms.json --s3-bucket $S3_BUCKET --output-template-file app-output_sam.yaml",
     "cf_tags": "echo GitCommit=$(git rev-parse HEAD) GitBranch=$(git rev-parse --abbrev-ref HEAD | sed 's|[^A-Za-z0-9_.:/=+@-]|_|g') GitDirty=$(git status --porcelain | grep -q . && echo true || echo false)",
