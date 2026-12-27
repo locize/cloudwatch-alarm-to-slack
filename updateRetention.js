@@ -6,8 +6,9 @@ import retentionDays from './retentionDays.js'
 // ever. This sets one, in every region, only where none is set: a value chosen by hand is never touched.
 // Not part of `npm run deploy`: it changes all log groups of the account. Our deploy script runs it, as a
 // new function needs a deploy of this repository anyway, for its alarm (updateAlarms.js).
+// A region that does not answer (me-south-1 on 2026-12-27) held the deploy for six minutes with the default of 60 seconds.
 const run = promisify(execFile)
-const aws = async (...args) => (await run('aws', args, { maxBuffer: 8 * 1024 * 1024 })).stdout
+const aws = async (...args) => (await run('aws', [...args, '--cli-connect-timeout', '5'], { maxBuffer: 8 * 1024 * 1024 })).stdout
 
 try {
   const regions = (await aws('ec2', 'describe-regions', '--query', 'Regions[].RegionName', '--output', 'text')).trim().split(/\s+/)
